@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<title>カレンダー</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;color:#222;background:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:#fff}
+main{max-width:520px;margin:0 auto;padding:18px 18px calc(28px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;justify-content:center;gap:22px;margin:4px 0 22px}
+header button{border:0;background:transparent;color:#777;font-size:20px;padding:4px 10px}
+#month{font-size:16px;font-weight:400;letter-spacing:.02em}
+.week,.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.week div{text-align:center;font-size:12px;padding:5px 0;color:#333}
+.day{height:43px;border:0;border-radius:9px;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#222;font:inherit;font-size:14px;padding:2px}
+.day.selected{background:#f1f1f1}
+.day.empty{pointer-events:none}
+.dots{height:4px;display:flex;gap:3px;align-items:center;justify-content:center}
+.dot{width:4px;height:4px;border-radius:50%}
+hr{border:0;border-top:1px solid #eee;margin:18px 0 10px}
+#eventList{display:flex;flex-direction:column;gap:3px}
+.event{display:flex;align-items:flex-start;gap:10px;padding:10px 4px;border:0;background:white;text-align:left;width:100%;font:inherit;color:#222}
+.event-dot{width:8px;height:8px;border-radius:50%;flex:none;margin-top:5px}
+.event-name{font-size:14px;line-height:1.45}
+.event-memo{font-size:12px;color:#777;margin-top:3px;white-space:pre-wrap}
+.add{display:flex;justify-content:center;padding:8px}
+.add button{border:0;background:white;color:#777;font-size:25px;width:42px;height:42px;border-radius:50%}
+#editor{border-top:1px solid #eee;margin-top:8px;padding-top:16px}
+#editor[hidden]{display:none}
+.editor-title{font-size:14px;font-weight:400;margin-bottom:12px}
+input,textarea{display:block;width:100%;border:0;outline:0;background:transparent;border-radius:0;padding:8px 0;color:#222;font:inherit;font-size:14px}
+input::placeholder,textarea::placeholder{color:#999}
+textarea{resize:vertical;min-height:54px}
+#memoToggle{border:0;background:transparent;color:#888;font:inherit;font-size:13px;padding:8px 0}
+.colors{display:flex;justify-content:flex-start;gap:12px;margin:14px 0 18px}
+.swatch{width:28px;height:28px;border-radius:50%;border:0;display:grid;place-items:center}
+.swatch.active{outline:2px solid #777;outline-offset:2px}
+.actions{display:flex;justify-content:center;gap:14px}
+.actions button{font:inherit;font-size:12px;color:#333;background:#fff;border:1px solid #ddd;border-radius:7px;padding:7px 18px}
+#delete{display:block;margin:14px auto 0;border:0;background:white;color:#333;font:inherit;font-size:13px;padding:5px}
+.tools{display:flex;justify-content:center;gap:18px;margin-top:28px}
+.tools button{border:0;background:white;color:#777;text-decoration:underline;font:inherit;font-size:11px;padding:5px}
+#status{text-align:center;font-size:11px;color:#999;margin-top:8px;min-height:15px}
+</style>
+</head>
+<body>
+<main>
+<header>
+<button id="prev" aria-label="前の月">‹</button>
+<div id="month">2026/11</div>
+<button id="next" aria-label="次の月">›</button>
+</header>
+<div class="week"><div>月</div><div>火</div><div>水</div><div>木</div><div>金</div><div>土</div><div>日</div></div>
+<div class="days" id="days"></div>
+<hr>
+<section id="eventList"></section>
+<div class="add"><button id="add" aria-label="予定を追加">＋</button></div>
+<section id="editor" hidden>
+<div class="editor-title" id="editorTitle">予定を追加</div>
+<input id="eventName" placeholder="予定を入力" maxlength="120">
+<div id="memoArea" hidden><textarea id="eventMemo" placeholder="メモを入力" rows="2"></textarea></div>
+<button id="memoToggle">＋ メモを追加</button>
+<div class="colors" id="colors"></div>
+<div class="actions"><button id="cancel">戻る</button><button id="save">保存する</button></div>
+<button id="delete" hidden>この予定を削除</button>
+</section>
+<div class="tools">
+<button id="export">バックアップを書き出す</button>
+<button id="import">バックアップを読み込む</button>
+<input id="fileInput" type="file" accept="application/json,.json" hidden>
+</div>
+<div id="status" role="status"></div>
+</main>
+<script>
+const COLORS=["#FFDCFE","#EFD6FF","#D0FFF2","#DDFBFF","#C9C9C4"];
+const KEY="simpleCalendarEvents_v1";
+const starterEvents=[
+ {id:1,date:"2026-11-05",name:"英単語テスト",memo:"2000-2300",color:"#EFD6FF"},
+ {id:2,date:"2026-11-12",name:"友達と遊ぶ",memo:"駅に集合",color:"#D0FFF2"},
+ {id:3,date:"2026-11-28",name:"バイト11:00-15:00",memo:"",color:"#C9C9C4"},
+ {id:4,date:"2026-11-28",name:"最難関数学",memo:"20:20-21:40",color:"#DDFBFF"},
+ {id:1795861516923,date:"2026-11-29",name:"バイト 11:00-15:00",memo:"お昼食べる",color:"#C9C9C4"}
+];
+let events=[];
+try{
+ const saved=localStorage.getItem(KEY);
+ events=saved===null?starterEvents:JSON.parse(saved);
+ if(!Array.isArray(events))events=starterEvents;
+}catch{events=starterEvents;}
+let shown=new Date(2026,10,1), selected=new Date(2026,10,28), editingId=null, chosenColor=COLORS[0];
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,"0");
+const dateKey=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+function persist(){localStorage.setItem(KEY,JSON.stringify(events));$("status").textContent="自動保存済み";}
+function sameDay(a,b){return a===dateKey(b);}
+function render(){
+ const y=shown.getFullYear(),m=shown.getMonth();
+ $("month").textContent=`${y}/${pad(m+1)}`;
+ const first=new Date(y,m,1), offset=(first.getDay()+6)%7, count=new Date(y,m+1,0).getDate();
+ const grid=$("days");grid.innerHTML="";
+ for(let i=0;i<offset;i++){const e=document.createElement("div");e.className="day empty";grid.append(e);}
+ for(let d=1;d<=count;d++){
+  const date=new Date(y,m,d), key=dateKey(date), b=document.createElement("button");b.className="day"+(key===dateKey(selected)?" selected":"");
+  const num=document.createElement("span");num.textContent=d;b.append(num);
+  const dots=document.createElement("span");dots.className="dots";
+  events.filter(e=>e.date===key).slice(0,3).forEach(e=>{const dot=document.createElement("i");dot.className="dot";dot.style.background=e.color;dots.append(dot);});
+  b.append(dots);b.addEventListener("click",()=>{selected=date;closeEditor();render();});grid.append(b);
+ }
+ const list=$("eventList");list.innerHTML="";
+ events.filter(e=>sameDay(e.date,selected)).forEach(e=>{
+  const b=document.createElement("button");b.className="event";
+  const dot=document.createElement("i");dot.className="event-dot";dot.style.background=e.color;b.append(dot);
+  const content=document.createElement("span");content.style.flex="1";
+  const name=document.createElement("div");name.className="event-name";name.textContent=e.name;content.append(name);
+  if(e.memo){const memo=document.createElement("div");memo.className="event-memo";memo.textContent=e.memo;content.append(memo);}
+  b.append(content);b.addEventListener("click",()=>openEdit(e));list.append(b);
+ });
+}
+function renderColors(){
+ const wrap=$("colors");wrap.innerHTML="";
+ COLORS.forEach(c=>{const b=document.createElement("button");b.className="swatch"+(chosenColor===c?" active":"");b.style.background=c;b.setAttribute("aria-label","色を選択");
+ if(chosenColor===c)b.textContent="✓";b.addEventListener("click",()=>{chosenColor=c;renderColors();});wrap.append(b);});
+}
+function openNew(){editingId=null;$("editorTitle").textContent="予定を追加";$("eventName").value="";$("eventMemo").value="";chosenColor=COLORS[0];$("memoArea").hidden=true;$("memoToggle").hidden=false;$("delete").hidden=true;$("editor").hidden=false;renderColors();$("eventName").focus();}
+function openEdit(e){editingId=e.id;$("editorTitle").textContent="予定を編集";$("eventName").value=e.name;$("eventMemo").value=e.memo||"";chosenColor=e.color;$("memoArea").hidden=!e.memo;$("memoToggle").hidden=!!e.memo;$("delete").hidden=false;$("editor").hidden=false;renderColors();}
+function closeEditor(){$("editor").hidden=true;editingId=null;}
+$("prev").onclick=()=>{shown=new Date(shown.getFullYear(),shown.getMonth()-1,1);render();};
+$("next").onclick=()=>{shown=new Date(shown.getFullYear(),shown.getMonth()+1,1);render();};
+$("add").onclick=openNew;
+$("memoToggle").onclick=()=>{$("memoArea").hidden=false;$("memoToggle").hidden=true;$("eventMemo").focus();};
+$("cancel").onclick=closeEditor;
+$("save").onclick=()=>{
+ const name=$("eventName").value.trim();if(!name){$("eventName").focus();return;}
+ const item={id:editingId??(Date.now()+Math.random()),date:dateKey(selected),name,memo:$("eventMemo").value.trim(),color:chosenColor};
+ if(editingId!==null){const old=events.find(e=>e.id===editingId);item.date=old.date;events=events.map(e=>e.id===editingId?item:e);}
+ else events.push(item);
+ persist();closeEditor();render();
+};
+$("delete").onclick=()=>{if(editingId===null)return;events=events.filter(e=>e.id!==editingId);persist();closeEditor();render();};
+$("export").onclick=()=>{
+ const blob=new Blob([JSON.stringify({version:1,events},null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="calendar-backup.json";a.click();URL.revokeObjectURL(url);$("status").textContent="バックアップを書き出しました";
+};
+$("import").onclick=()=>$("fileInput").click();
+$("fileInput").onchange=async ev=>{
+ const file=ev.target.files[0];if(!file)return;
+ try{const data=JSON.parse(await file.text());const incoming=Array.isArray(data)?data:data.events;if(!Array.isArray(incoming))throw Error();
+ if(!confirm("現在の予定をバックアップの内容に置き換えますか？"))return;
+ events=incoming.filter(e=>e&&typeof e.date==="string"&&typeof e.name==="string"&&COLORS.includes(e.color));persist();closeEditor();render();$("status").textContent="バックアップを復元しました";
+ }catch{$("status").textContent="読み込みに失敗しました。バックアップファイルを確認してください";}
+ ev.target.value="";
+};
+if("serviceWorker" in navigator && location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
+render();renderColors();
+</script>
+</body>
+</html>
